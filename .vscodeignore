@@ -11,3 +11,19 @@ package-lock.json
 .eslintrc.json
 **/.DS_Store
 media/icon.svg
+
+# Secrets & local agent config — never ship these in the package.
+# v0.3.1 shipped .claude/settings.json containing a live API token.
+.claude/**
+.anthropic/**
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+*.crt
+secrets.json
+.secrets/**
+**/credentials*.json
+*.vsix

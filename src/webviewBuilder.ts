@@ -176,9 +176,8 @@ function getStyles(): string {
       color: var(--vscode-badge-foreground);
     }
 
-    /* Chat tree */
-    .tree { list-style: none; padding: 0; }
-    .tree-node { margin: 4px 0; }
+    /* Chat log */
+    .chat-log { display: flex; flex-direction: column; gap: 4px; }
 
     .turn {
       display: flex;
@@ -259,50 +258,6 @@ function getStyles(): string {
       margin-top: 2px;
     }
     .expand-btn:hover { text-decoration: underline; }
-
-    /* Tool calls */
-    .tool-calls {
-      margin-top: 6px;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-    .tool-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 2px 8px;
-      border-radius: 3px;
-      font-size: 11px;
-      background: var(--vscode-badge-background);
-      color: var(--vscode-badge-foreground);
-      width: fit-content;
-      cursor: pointer;
-    }
-    .tool-chip:hover { opacity: 0.8; }
-    .tool-chip .tool-name { font-weight: 600; }
-    .tool-input-preview {
-      display: none;
-      margin-top: 4px;
-      padding: 6px 8px;
-      border-radius: 3px;
-      background: var(--vscode-textBlockQuote-background);
-      border-left: 2px solid var(--vscode-charts-yellow, #ffa726);
-      font-size: 11px;
-      font-family: var(--vscode-editor-font-family, monospace);
-      white-space: pre-wrap;
-      word-break: break-all;
-      max-height: 150px;
-      overflow: auto;
-    }
-    .tool-input-preview.visible { display: block; }
-
-    /* Thread connector lines */
-    .tree-children {
-      margin-left: 28px;
-      padding-left: 12px;
-      border-left: 1px dashed var(--vscode-panel-border);
-    }
 
     /* Empty state */
     .empty {
@@ -516,6 +471,7 @@ function getScript(): string {
         '<div class="toolbar">' +
         '<button class="btn btn-secondary" id="back-btn">Back</button>' +
         '<h1 id="sess-title"></h1>' +
+        '<button class="btn" id="resume-btn">Resume</button>' +
         '<button class="btn btn-danger" id="delete-btn">Delete</button></div>' +
         '<div class="stats-bar" id="sess-stats"></div>' +
         '<div id="sess-children"></div>' +
@@ -523,6 +479,9 @@ function getScript(): string {
 
       wrap.querySelector('#back-btn').addEventListener('click', () => {
         vscode.postMessage({ command: 'goBack' });
+      });
+      wrap.querySelector('#resume-btn').addEventListener('click', () => {
+        vscode.postMessage({ command: 'resumeSession', sessionId: session.id });
       });
       wrap.querySelector('#delete-btn').addEventListener('click', () => {
         vscode.postMessage({ command: 'deleteSession', sessionId: session.id });
@@ -555,13 +514,20 @@ function getScript(): string {
         const s = el('span'); setText(s, session.cwd); statsBar.appendChild(s);
       }
 
+      // Render a flat, chronological log. The parentUuid chain in the JSONL
+      // is not a usable tree: entries link through attachment/system/
+      // tool_result rows that parseSession drops, so no turn ever has a null
+      // parent and nesting by it renders nothing at all.
       const content = wrap.querySelector('#sess-content');
-      if (session.turns.length === 0) {
+      const chat = (session.turns || []).filter(t =>
+        (t.type === 'user' || t.type === 'assistant') && t.text && t.text.trim()
+      );
+      if (chat.length === 0) {
         content.innerHTML = '<div class="empty"><h2>No messages</h2><p>This session appears empty.</p></div>';
       } else {
-        const tree = el('ul', 'tree');
-        buildTurnList(session.turns, null, tree);
-        content.appendChild(tree);
+        const log = el('div', 'chat-log');
+        chat.forEach(turn => log.appendChild(buildTurn(turn)));
+        content.appendChild(log);
       }
 
       return wrap;
@@ -613,22 +579,6 @@ function getScript(): string {
       return box;
     }
 
-    function buildTurnList(turns, parentUuid, container) {
-      const children = turns.filter(t => t.parentUuid === parentUuid);
-      children.forEach(turn => {
-        const li = el('li', 'tree-node');
-        li.appendChild(buildTurn(turn));
-
-        const grandchildren = turns.filter(t => t.parentUuid === turn.uuid);
-        if (grandchildren.length > 0) {
-          const subTree = el('ul', 'tree tree-children');
-          buildTurnList(turns, turn.uuid, subTree);
-          li.appendChild(subTree);
-        }
-        container.appendChild(li);
-      });
-    }
-
     function buildTurn(turn) {
       const div = el('div', 'turn ' + turn.type);
 
@@ -668,33 +618,8 @@ function getScript(): string {
         }
       }
 
-      if (turn.toolCalls && turn.toolCalls.length > 0) {
-        body.appendChild(buildToolCalls(turn.toolCalls));
-      }
-
       div.appendChild(body);
       return div;
-    }
-
-    function buildToolCalls(toolCalls) {
-      const wrap = el('div', 'tool-calls');
-      toolCalls.forEach(tc => {
-        const row = el('div');
-
-        const chip = el('span', 'tool-chip');
-        const nameEl = el('span', 'tool-name');
-        setText(nameEl, tc.name);
-        chip.appendChild(nameEl);
-
-        const preview = el('div', 'tool-input-preview');
-        preview.textContent = JSON.stringify(tc.input, null, 2);
-
-        chip.addEventListener('click', () => preview.classList.toggle('visible'));
-
-        row.append(chip, preview);
-        wrap.appendChild(row);
-      });
-      return wrap;
     }
 
     // Live updates

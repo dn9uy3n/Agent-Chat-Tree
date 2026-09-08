@@ -9,7 +9,7 @@ import {
   buildForkGraph,
   SessionWatcher,
 } from './logWatcher';
-import { Session, SessionSummary, sessionToSummary } from './sessionTree';
+import { Session, SessionSummary, Turn, sessionToSummary } from './sessionTree';
 import { buildWebviewHtml, ChildSessionRef } from './webviewBuilder';
 import { SessionTreeProvider } from './sessionTreeProvider';
 
@@ -516,6 +516,8 @@ function loadSessions(maxCount: number): SessionSummary[] {
 // manually-declared child links). Used by the sidebar tree to nest sessions.
 function loadSessionGraph(): {
   summaries: SessionSummary[];
+  allSummaries: SessionSummary[];
+  userTurnsOf: Map<string, Turn[]>;
   parentOf: Map<string, string>;
   relationOf: Map<string, 'fork' | 'manual'>;
   stats: { todayTokens: number; totalTokens: number; sessionCount: number };
@@ -563,9 +565,23 @@ function loadSessionGraph(): {
     }
   }
 
-  const summaries = sessions.slice(0, getMaxSessions()).map(sessionToSummary);
+  // `summaries` is capped for rendering; `allSummaries` keeps the full set
+  // so search can reach sessions past the cap.
+  const allSummaries = sessions.map(sessionToSummary);
+  const summaries = allSummaries.slice(0, getMaxSessions());
+
+  // Retain just the user prompts for search. These sessions are already
+  // parsed here, so search must never re-read the log files: some are
+  // hundreds of MB and re-parsing one per session would block the UI.
+  const userTurnsOf = new Map<string, Turn[]>();
+  for (const s of sessions) {
+    userTurnsOf.set(s.id, s.turns.filter(t => t.type === 'user' && t.text.trim()));
+  }
+
   return {
     summaries,
+    allSummaries,
+    userTurnsOf,
     parentOf,
     relationOf,
     stats: { todayTokens, totalTokens, sessionCount: sessions.length },
@@ -698,6 +714,14 @@ function handleWebviewMessage(
     case 'openSession':
       if (msg.sessionId) {
         openSessionPanel(context, msg.sessionId);
+      }
+      break;
+
+    case 'resumeSession':
+      // The id arrives from webview script context; re-validate before it
+      // can reach a terminal command line.
+      if (msg.sessionId && isValidSessionId(msg.sessionId)) {
+        resumeSession(msg.sessionId);
       }
       break;
 

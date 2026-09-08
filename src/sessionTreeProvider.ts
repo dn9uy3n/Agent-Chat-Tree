@@ -18,6 +18,13 @@ type Node =
 
 interface Graph {
   summaries: SessionSummary[];
+  // Every scoped session, uncapped. `summaries` is truncated to
+  // `maxSessions` for rendering, which would otherwise hide older
+  // sessions from search entirely.
+  allSummaries: SessionSummary[];
+  // User prompts per session id, captured during the graph parse so
+  // search never has to re-read a log file.
+  userTurnsOf: Map<string, Turn[]>;
   parentOf: Map<string, string>;
   relationOf: Map<string, Relation>;
   stats: Stats;
@@ -69,6 +76,8 @@ export class SessionTreeProvider implements vscode.TreeDataProvider<Node> {
     relationOf: Map<string, Relation>;
     ordered: Node[];
     stats: Stats;
+    searchPool: SessionSummary[];
+    userTurnsOf: Map<string, Turn[]>;
   } | null = null;
 
   // Active search query (lowercased) and cached results.
@@ -100,7 +109,7 @@ export class SessionTreeProvider implements vscode.TreeDataProvider<Node> {
   private getGraph() {
     if (this.cache) return this.cache;
 
-    const { summaries, parentOf, relationOf, stats } = this.loadGraph();
+    const { summaries, allSummaries, userTurnsOf, parentOf, relationOf, stats } = this.loadGraph();
     const byId = new Map<string, SessionSummary>();
     for (const s of summaries) byId.set(s.id, s);
 
@@ -132,7 +141,16 @@ export class SessionTreeProvider implements vscode.TreeDataProvider<Node> {
     };
     for (const root of roots) visit(root, 0);
 
-    this.cache = { byId, childrenOf, parentOf, relationOf, ordered, stats };
+    this.cache = {
+      byId,
+      childrenOf,
+      parentOf,
+      relationOf,
+      ordered,
+      stats,
+      searchPool: allSummaries,
+      userTurnsOf,
+    };
     return this.cache;
   }
 
@@ -140,13 +158,12 @@ export class SessionTreeProvider implements vscode.TreeDataProvider<Node> {
   private getSearchResults() {
     if (this.searchResults || !this.search) return this.searchResults ?? [];
     const q = this.search;
+    const g = this.getGraph();
     const results: { summary: SessionSummary; hits: Turn[] }[] = [];
-    for (const summary of this.getGraph().byId.values()) {
-      const session = this.loadSession(summary.id);
-      if (!session) continue;
-      const hits = session.turns.filter(
-        t => t.type === 'user' && t.text && t.text.toLowerCase().includes(q)
-      );
+    for (const summary of g.searchPool) {
+      const prompts = g.userTurnsOf.get(summary.id);
+      if (!prompts) continue;
+      const hits = prompts.filter(t => t.text.toLowerCase().includes(q));
       if (hits.length > 0) results.push({ summary, hits });
     }
     this.searchResults = results;
@@ -181,6 +198,9 @@ export class SessionTreeProvider implements vscode.TreeDataProvider<Node> {
       item.id = `search:${this.search}:session:${s.id}`;
       item.description = `${node.hits.length} match${node.hits.length > 1 ? 'es' : ''}`;
       item.iconPath = new vscode.ThemeIcon('comment-discussion');
+      // Reuse the 'session' context value so a search result inherits the
+      // full session menu (resume / new child / open / delete).
+      item.contextValue = 'session';
       item.tooltip = `${sessionTitle(s)}\n${s.cwd}`;
       item.command = {
         command: 'agentChatTree.openSession',
@@ -200,6 +220,7 @@ export class SessionTreeProvider implements vscode.TreeDataProvider<Node> {
       item.id = `search:${this.search}:hit:${node.sessionId}:${node.turn.uuid}`;
       item.iconPath = new vscode.ThemeIcon('search');
       item.tooltip = oneLine;
+      item.contextValue = 'searchHit';
       item.command = {
         command: 'agentChatTree.openSession',
         title: 'Open Session',

@@ -2,7 +2,7 @@
   "name": "agent-chat-tree",
   "displayName": "Agent Chat Tree",
   "description": "Visualize Claude Code AI agent sessions as an interactive tree",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "publisher": "dn9uy3n",
   "engines": {
     "vscode": "^1.85.0"
@@ -187,6 +187,26 @@
           "command": "agentChatTree.deleteSession",
           "when": "view == agentChatTreeSidebar && viewItem == session",
           "group": "9_danger@1"
+        },
+        {
+          "command": "agentChatTree.resumeSession",
+          "when": "view == agentChatTreeSidebar && viewItem == searchHit",
+          "group": "inline@1"
+        },
+        {
+          "command": "agentChatTree.openSession",
+          "when": "view == agentChatTreeSidebar && viewItem == searchHit",
+          "group": "inline@2"
+        },
+        {
+          "command": "agentChatTree.resumeSession",
+          "when": "view == agentChatTreeSidebar && viewItem == searchHit",
+          "group": "1_actions@1"
+        },
+        {
+          "command": "agentChatTree.openSession",
+          "when": "view == agentChatTreeSidebar && viewItem == searchHit",
+          "group": "1_actions@2"
         }
       ]
     },

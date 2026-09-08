@@ -13,7 +13,7 @@ interface RawEntry {
   cwd?: string;
   message?: {
     role?: string;
-    content?: RawContent[];
+    content?: RawContent[] | string;
     model?: string;
     usage?: {
       input_tokens?: number;
@@ -150,7 +150,13 @@ export function parseSession(filePath: string): Session {
 
     const msg = entry.message;
     const role = msg.role;
-    const content: RawContent[] = Array.isArray(msg.content) ? msg.content : [];
+    // `content` is usually an array of blocks, but slash-command entries
+    // carry it as a plain string. Normalize so neither shape is dropped.
+    const content: RawContent[] = Array.isArray(msg.content)
+      ? msg.content
+      : typeof msg.content === 'string'
+        ? [{ type: 'text', text: msg.content }]
+        : [];
 
     if (role === 'user') {
       const text = extractText(content);
